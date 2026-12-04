@@ -17,6 +17,13 @@ Roles: Patient (one-tap SOS, can cancel right after), Guardian (creates patient 
 profile and reports), Dispatcher and Crew (staff, see the patient's medical info on each case).
 Upgrading an older lifeline.db is automatic; your existing accounts are kept.
 
+Dispatch agent (server/agent.js): on every SOS it reads the patient's medical record, writes the AI briefing,
+checks which doctors and beds are free, picks a doctor matched to the incident and a bed matched to the priority,
+gets a road ETA (OSRM, or a rough estimate if offline) and proposes the plan. It never reserves anything itself:
+the dispatcher approves the plan or picks something else. If it cannot build a full plan, it hands the case to
+the dispatcher. Every step, and the dispatcher's decision, is shown in the agent log on the dispatcher screen.
+Planning rules are in server/plan.js; run `npm test` in server to check them.
+
 AI briefing: when a patient sends an SOS, a briefing (possible causes, safety alerts, suggested preparation) is
 generated from their saved medical profile and reports, saved on the emergency in the database (columns ai_*),
 and shown to the dispatcher and crew. Patients and guardians never see it.

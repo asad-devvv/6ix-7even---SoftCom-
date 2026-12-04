@@ -1,6 +1,7 @@
 // SQLite database (file: server/lifeline.db). Uses Node's built-in node:sqlite, so nothing extra to install.
 import { DatabaseSync } from 'node:sqlite';
 import crypto from 'crypto';
+import { roughEta } from './plan.js';
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -40,6 +41,11 @@ CREATE TABLE IF NOT EXISTS medical_profiles (
 CREATE TABLE IF NOT EXISTS medical_reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT, patient_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL,
   report_date TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', created_by INTEGER REFERENCES users(id), created_at INTEGER NOT NULL);
+-- every SOS is offered to all hospitals within 20 km; each keeps its own agent plan until one of them accepts
+CREATE TABLE IF NOT EXISTS offers (
+  emergency_id INTEGER NOT NULL REFERENCES emergencies(id), hospital_id INTEGER NOT NULL REFERENCES hospitals(id),
+  distance_km REAL NOT NULL, agent_status TEXT NOT NULL DEFAULT 'running', agent_plan TEXT, agent_log TEXT,
+  PRIMARY KEY (emergency_id, hospital_id));
 `);
 
 // add the AI briefing columns to databases created before this feature
@@ -57,6 +63,8 @@ if (!usersSql.includes("'guardian'")) {
   db.exec('COMMIT');
   db.exec('PRAGMA foreign_keys = ON');
 }
+// each person's chosen language ('en' or 'ur'), kept until they switch it
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'lang')) db.exec("ALTER TABLE users ADD COLUMN lang TEXT NOT NULL DEFAULT 'en'");
 if (!db.prepare("SELECT 1 FROM sqlite_sequence WHERE name = 'emergencies'").get())
   db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('emergencies', 2040)").run(); // case numbers start at 2041
 
@@ -96,10 +104,6 @@ const km = (a, b) => {
   return 6371 * 2 * Math.asin(Math.sqrt(h));
 };
 
-// read-only snapshot of every table for the browser viewer (password hashes are never included)
-export const dump = () => Object.fromEntries(['users', 'hospitals', 'doctors', 'beds', 'emergencies'].map((t) => [t,
-  db.prepare(t === 'users' ? 'SELECT id, name, email, role, hospital_id, created_at FROM users' : `SELECT * FROM ${t}`).all().map((r) => ({ ...r }))]));
-
 // ---- users & hospitals ----
 export const hospitalList = () => db.prepare('SELECT id, name FROM hospitals ORDER BY name').all().map((h) => ({ ...h }));
 export const nearbyHospitals = (lat, lng, radius = 20) =>
@@ -108,35 +112,52 @@ export const nearbyHospitals = (lat, lng, radius = 20) =>
     .filter((h) => h.distanceKm <= radius).sort((a, b) => a.distanceKm - b.distanceKm);
 
 export const userByEmail = (email) => db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-export function createUser({ name, email, passwordHash, role, hospitalId }) {
+export const LANGS = ['en', 'ur'];
+export const setLang = (id, lang) => db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(lang, id);
+export function createUser({ name, email, passwordHash, role, hospitalId, lang }) {
   if (userByEmail(email)) throw new HttpError(409, 'An account with this email already exists');
   const staff = role === 'dispatcher' || role === 'crew';
   hospitalId = Number(hospitalId) || 0;
   if (staff && !db.prepare('SELECT 1 FROM hospitals WHERE id = ?').get(hospitalId)) throw new HttpError(400, 'Choose your hospital');
   const hid = staff ? hospitalId : null;
-  const id = Number(db.prepare('INSERT INTO users (name, email, password_hash, role, hospital_id, created_at) VALUES (?,?,?,?,?,?)')
-    .run(name, email, passwordHash, role, hid, Date.now()).lastInsertRowid);
-  return { id, name, role, hospitalId: hid };
+  lang = LANGS.includes(lang) ? lang : 'en';
+  const id = Number(db.prepare('INSERT INTO users (name, email, password_hash, role, hospital_id, created_at, lang) VALUES (?,?,?,?,?,?,?)')
+    .run(name, email, passwordHash, role, hid, Date.now(), lang).lastInsertRowid);
+  return { id, name, role, hospitalId: hid, lang };
 }
 
 // ---- emergencies ----
 const SELECT = `SELECT e.*, u.name AS patient_name, h.name AS hospital_name, h.lat AS h_lat, h.lng AS h_lng, d.name AS doctor_name, b.label AS bed_label FROM emergencies e
   JOIN hospitals h ON h.id = e.hospital_id JOIN users u ON u.id = e.citizen_id LEFT JOIN doctors d ON d.id = e.doctor_id LEFT JOIN beds b ON b.id = e.bed_id`;
-const shape = (r) => ({
-  id: r.id, citizenId: r.citizen_id, patientName: r.patient_name, medical: medicalFor(r.citizen_id), hospitalId: r.hospital_id, hospitalName: r.hospital_name, hospitalLocation: { lat: r.h_lat, lng: r.h_lng }, distanceKm: r.distance_km,
-  incidentType: r.incident_type, notes: r.notes, priority: r.priority, status: r.status, location: { lat: r.lat, lng: r.lng },
-  vitals: r.vitals ? JSON.parse(r.vitals) : null, doctorId: r.doctor_id, doctorName: r.doctor_name, bed: r.bed_label,
-  unit: r.unit, etaMinutes: r.eta_minutes,
-  ai: { status: r.ai_status, source: r.ai_source, summary: r.ai_summary ? JSON.parse(r.ai_summary) : null, at: r.ai_at }, createdAt: r.created_at,
-});
-export const getEmergency = (id) => { const r = db.prepare(SELECT + ' WHERE e.id = ?').get(id); return r && shape(r); };
+// `hid` is the hospital looking at the case. While nobody has accepted it, each hospital sees its own distance and agent plan.
+const shape = (r, hid = r.hospital_id) => {
+  const o = db.prepare('SELECT * FROM offers WHERE emergency_id = ? AND hospital_id = ?').get(r.id, hid);
+  const h = r.status === 'incoming' && hid !== r.hospital_id ? db.prepare('SELECT name, lat, lng FROM hospitals WHERE id = ?').get(hid) : null;
+  return {
+    id: r.id, citizenId: r.citizen_id, patientName: r.patient_name, medical: medicalFor(r.citizen_id), hospitalId: r.hospital_id,
+    hospitalName: h ? h.name : r.hospital_name, hospitalLocation: h ? { lat: h.lat, lng: h.lng } : { lat: r.h_lat, lng: r.h_lng },
+    distanceKm: o && r.status === 'incoming' ? o.distance_km : r.distance_km,
+    offeredTo: Number(db.prepare('SELECT COUNT(*) AS n FROM offers WHERE emergency_id = ?').get(r.id).n),
+    incidentType: r.incident_type, notes: r.notes, priority: r.priority, status: r.status, location: { lat: r.lat, lng: r.lng },
+    vitals: r.vitals ? JSON.parse(r.vitals) : null, doctorId: r.doctor_id, doctorName: r.doctor_name, bed: r.bed_label,
+    unit: r.unit, etaMinutes: r.eta_minutes,
+    ai: { status: r.ai_status, source: r.ai_source, summary: r.ai_summary ? JSON.parse(r.ai_summary) : null, at: r.ai_at },
+    agent: o ? { status: o.agent_status, plan: o.agent_plan ? JSON.parse(o.agent_plan) : null, log: o.agent_log ? JSON.parse(o.agent_log) : [] } : null,
+    createdAt: r.created_at,
+  };
+};
+export const getEmergency = (id, hid) => { const r = db.prepare(SELECT + ' WHERE e.id = ?').get(Number(id)); return r && shape(r, hid ?? r.hospital_id); };
+export const offersOf = (id) => db.prepare('SELECT hospital_id AS hospitalId, distance_km AS distanceKm FROM offers WHERE emergency_id = ?').all(Number(id)).map((o) => ({ ...o }));
 export const listEmergencies = (user) =>
   (user.role === 'guardian'
-    ? db.prepare(SELECT + ' WHERE e.citizen_id IN (SELECT patient_id FROM guardianships WHERE guardian_id = ?) ORDER BY e.id DESC LIMIT 50').all(user.id)
+    ? db.prepare(SELECT + ' WHERE e.citizen_id IN (SELECT patient_id FROM guardianships WHERE guardian_id = ?) ORDER BY e.id DESC LIMIT 50').all(user.id).map((r) => shape(r))
     : user.role === 'citizen'
-    ? db.prepare(SELECT + ' WHERE e.citizen_id = ? ORDER BY e.id DESC LIMIT 50').all(user.id)
-    : db.prepare(SELECT + ' WHERE e.hospital_id = ? ORDER BY e.id DESC LIMIT 100').all(user.hospitalId)).map(shape)
-    .map((e) => (user.role === 'dispatcher' || user.role === 'crew' ? e : { ...e, ai: null })); // patients and guardians never see the AI briefing
+    ? db.prepare(SELECT + ' WHERE e.citizen_id = ? ORDER BY e.id DESC LIMIT 50').all(user.id).map((r) => shape(r))
+    // staff: their own cases, plus open SOS requests offered to their hospital
+    : db.prepare(SELECT + ` WHERE (e.status <> 'incoming' AND e.hospital_id = ?)
+        OR (e.status = 'incoming' AND EXISTS (SELECT 1 FROM offers o WHERE o.emergency_id = e.id AND o.hospital_id = ?)) ORDER BY e.id DESC LIMIT 100`)
+      .all(user.hospitalId, user.hospitalId).map((r) => shape(r, user.hospitalId)))
+    .map((e) => (user.role === 'dispatcher' || user.role === 'crew' ? e : { ...e, ai: null, agent: null })); // patients and guardians never see the AI briefing or agent
 
 const PRIORITY = { 'Heart attack': 'critical', Breathing: 'critical', Accident: 'urgent', Other: 'urgent' };
 export function createEmergency({ citizenId, lat, lng, incidentType, notes }) {
@@ -144,10 +165,14 @@ export function createEmergency({ citizenId, lat, lng, incidentType, notes }) {
   if (db.prepare("SELECT 1 FROM emergencies WHERE citizen_id = ? AND status NOT IN ('completed', 'cancelled')").get(citizenId)) throw new HttpError(409, 'You already have an active emergency');
   const hospitals = nearbyHospitals(lat, lng);
   if (!hospitals.length) throw new HttpError(404, 'No registered hospital within 20 km');
-  const t = hospitals.find((h) => h.status === 'available') || hospitals[0];
   const now = Date.now();
-  const id = Number(db.prepare(`INSERT INTO emergencies (citizen_id, hospital_id, incident_type, notes, priority, lat, lng, distance_km, created_at, updated_at, ai_status)
-    VALUES (?,?,?,?,?,?,?,?,?,?,'pending')`).run(citizenId, t.id, incidentType, String(notes || '').slice(0, 500), PRIORITY[incidentType], lat, lng, t.distanceKm, now, now).lastInsertRowid);
+  // hospital_id holds the nearest hospital until one accepts; the offers say who may accept
+  const id = tx(() => {
+    const id = Number(db.prepare(`INSERT INTO emergencies (citizen_id, hospital_id, incident_type, notes, priority, lat, lng, distance_km, created_at, updated_at, ai_status)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'pending')`).run(citizenId, hospitals[0].id, incidentType, String(notes || '').slice(0, 500), PRIORITY[incidentType], lat, lng, hospitals[0].distanceKm, now, now).lastInsertRowid);
+    hospitals.forEach((h) => db.prepare('INSERT INTO offers (emergency_id, hospital_id, distance_km) VALUES (?,?,?)').run(id, h.id, h.distanceKm));
+    return id;
+  });
   return { emergency: getEmergency(id), hospitals };
 }
 
@@ -162,19 +187,23 @@ const own = (id, hospitalId) => {
   return e;
 };
 
+// accepting a patient: the first hospital to get here wins. Node runs this transaction start to finish, so two hospitals cannot both win.
 export const assign = (id, hospitalId, doctorId, bedId) => tx(() => {
-  const e = own(id, hospitalId);
-  if (e.status !== 'incoming') throw new HttpError(409, 'This case already has a crew');
+  const e = db.prepare(`SELECT e.*, o.distance_km AS offer_km, o.agent_plan AS offer_plan FROM emergencies e
+    JOIN offers o ON o.emergency_id = e.id AND o.hospital_id = ? WHERE e.id = ?`).get(hospitalId, Number(id));
+  if (!e) throw new HttpError(404, 'Case not found');
+  if (e.status === 'cancelled') throw new HttpError(409, 'This request is already cancelled');
+  if (e.status !== 'incoming') throw new HttpError(409, e.hospital_id === hospitalId ? 'This case already has a crew' : 'Another hospital has already accepted this patient');
   const d = db.prepare('SELECT * FROM doctors WHERE id = ? AND hospital_id = ?').get(Number(doctorId), hospitalId);
   const b = db.prepare('SELECT * FROM beds WHERE id = ? AND hospital_id = ?').get(Number(bedId), hospitalId);
   if (!d || d.status !== 'free') throw new HttpError(409, 'Choose a doctor who is free');
   if (!b || b.status !== 'free') throw new HttpError(409, 'Choose a bed that is free');
   const n = Number(db.prepare('SELECT COUNT(*) AS n FROM emergencies WHERE unit IS NOT NULL').get().n);
-  const eta = Math.ceil((1.5 + Math.random() * 2.5) * 2.5);
+  const eta = (e.offer_plan && JSON.parse(e.offer_plan).etaMinutes) || roughEta(e.offer_km);
   db.prepare("UPDATE doctors SET status = 'busy' WHERE id = ?").run(d.id);
   db.prepare("UPDATE beds SET status = 'held' WHERE id = ?").run(b.id);
-  db.prepare("UPDATE emergencies SET doctor_id = ?, bed_id = ?, status = 'assigned', unit = ?, eta_minutes = ?, updated_at = ? WHERE id = ?")
-    .run(d.id, b.id, `A-${String(7 + n).padStart(2, '0')}`, eta, Date.now(), e.id);
+  db.prepare("UPDATE emergencies SET hospital_id = ?, distance_km = ?, doctor_id = ?, bed_id = ?, status = 'assigned', unit = ?, eta_minutes = ?, updated_at = ? WHERE id = ?")
+    .run(hospitalId, e.offer_km, d.id, b.id, `A-${String(7 + n).padStart(2, '0')}`, eta, Date.now(), e.id);
   return getEmergency(e.id);
 });
 
@@ -227,8 +256,8 @@ const saveProfile = (pid, p) => db.prepare(`INSERT INTO medical_profiles (patien
   ON CONFLICT (patient_id) DO UPDATE SET blood_group = excluded.blood_group, allergies = excluded.allergies, conditions = excluded.conditions`)
   .run(pid, p.bloodGroup, p.allergies, p.conditions);
 
-export const createPatientForGuardian = (gid, { name, email, passwordHash, profile }) => tx(() => {
-  const u = createUser({ name, email, passwordHash, role: 'citizen' });
+export const createPatientForGuardian = (gid, { name, email, passwordHash, profile, lang }) => tx(() => {
+  const u = createUser({ name, email, passwordHash, role: 'citizen', lang });
   db.prepare('INSERT INTO guardianships (guardian_id, patient_id) VALUES (?,?)').run(gid, u.id);
   saveProfile(u.id, profile);
   return patientCard(u.id);
@@ -259,9 +288,27 @@ export const deleteReport = (gid, pid, rid) => {
 };
 
 // ---- AI briefing storage ----
-export const markAiPending = (id) => db.prepare("UPDATE emergencies SET ai_status = 'pending' WHERE id = ?").run(Number(id));
+export const markAgentRunning = (id, hid) => {
+  db.prepare("UPDATE emergencies SET ai_status = 'pending' WHERE id = ?").run(Number(id));
+  db.prepare("UPDATE offers SET agent_status = 'running' WHERE emergency_id = ? AND hospital_id = ?").run(Number(id), hid);
+};
 export const saveAiSummary = (id, { status, source, summary }) => {
   db.prepare('UPDATE emergencies SET ai_status = ?, ai_source = ?, ai_summary = ?, ai_at = ? WHERE id = ?')
     .run(status, source, JSON.stringify(summary), Date.now(), Number(id));
+  return getEmergency(id);
+};
+
+// ---- dispatch agent storage ----
+// each hospital's agent only writes while the case is still open: once a person has acted, their decision stands
+export const saveAgent = (id, hid, { status, plan, log }) => {
+  db.prepare(`UPDATE offers SET agent_status = ?, agent_plan = ?, agent_log = ? WHERE emergency_id = ? AND hospital_id = ?
+    AND (SELECT status FROM emergencies WHERE id = ?) = 'incoming'`).run(status, plan && JSON.stringify(plan), JSON.stringify(log), Number(id), hid, Number(id));
+  return getEmergency(id, hid);
+};
+// adds to the log of the hospital that has the case
+export const addAgentStep = (id, tool, result) => {
+  const r = db.prepare('SELECT o.agent_log, e.hospital_id FROM emergencies e JOIN offers o ON o.emergency_id = e.id AND o.hospital_id = e.hospital_id WHERE e.id = ?').get(Number(id));
+  if (r) db.prepare('UPDATE offers SET agent_log = ? WHERE emergency_id = ? AND hospital_id = ?')
+    .run(JSON.stringify([...(r.agent_log ? JSON.parse(r.agent_log) : []), { tool, result, at: Date.now() }]), Number(id), r.hospital_id);
   return getEmergency(id);
 };

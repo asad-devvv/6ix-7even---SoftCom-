@@ -1,0 +1,113 @@
+import { createContext, useContext } from 'react';
+
+// t('English text', { n: 3 }) returns the Urdu text when Urdu is chosen. Anything without a translation stays in English.
+export const LangContext = createContext({ lang: 'en', t: (s) => s });
+export const useT = () => useContext(LangContext).t;
+export const useLang = () => useContext(LangContext).lang;
+export const makeT = (lang) => (s, v = {}) => String((lang === 'ur' && UR[s]) || s).replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+
+const UR = {
+  // app
+  LifeLine: 'لائف لائن', 'Sign out': 'سائن آؤٹ', Patient: 'مریض', Guardian: 'سرپرست',
+  'Hospital dispatcher': 'ہسپتال ڈسپیچر', 'Ambulance crew': 'ایمبولینس عملہ', 'Switch to Urdu': 'اردو میں بدلیں', 'Switch to English': 'انگریزی میں بدلیں',
+  // statuses, priorities, incidents
+  Incoming: 'نئی درخواست', 'Crew notified': 'عملے کو اطلاع دے دی گئی', 'En route to patient': 'مریض کی طرف روانہ',
+  'Arrived at scene': 'موقع پر پہنچ گئی', 'En route to hospital': 'ہسپتال کی طرف روانہ', Completed: 'مکمل', Cancelled: 'منسوخ',
+  critical: 'انتہائی نازک', urgent: 'فوری', arrived: 'پہنچ گئی',
+  Accident: 'حادثہ', 'Heart attack': 'دل کا دورہ', Breathing: 'سانس کی تکلیف', Other: 'کچھ اور',
+  'ETA {n} min': 'پہنچنے کا وقت {n} منٹ', 'Unit {u}': 'یونٹ {u}', '{d} km': '{d} کلومیٹر',
+  // login
+  'Create your account.': 'اپنا اکاؤنٹ بنائیں۔', 'Sign in to continue.': 'جاری رکھنے کے لیے سائن اِن کریں۔',
+  'How will you use LifeLine?': 'آپ لائف لائن کیسے استعمال کریں گے؟',
+  'Guardian or family member': 'سرپرست یا گھر کا فرد',
+  'Send an SOS with one tap and track your ambulance': 'ایک بٹن دبا کر SOS بھیجیں اور اپنی ایمبولینس دیکھیں',
+  'Set up an account and medical records for a relative': 'کسی رشتہ دار کا اکاؤنٹ اور طبی ریکارڈ بنائیں',
+  'Review alerts, assign doctors and beds': 'الرٹ دیکھیں، ڈاکٹر اور بستر مقرر کریں',
+  'Get your case, send vitals, update status': 'اپنا کیس لیں، مریض کی حالت بھیجیں، صورتحال اپ ڈیٹ کریں',
+  'Full name': 'پورا نام', Email: 'ای میل', Password: 'پاس ورڈ', 'Password (8 characters or more)': 'پاس ورڈ (کم از کم 8 حروف)',
+  'Your hospital': 'آپ کا ہسپتال', 'Choose a hospital': 'ہسپتال منتخب کریں', 'Staff code': 'اسٹاف کوڈ',
+  'Create account': 'اکاؤنٹ بنائیں', 'Sign in': 'سائن اِن', 'I already have an account': 'میرا اکاؤنٹ پہلے سے ہے', 'Create a new account': 'نیا اکاؤنٹ بنائیں',
+  // patient
+  'Request sent': 'درخواست بھیج دی گئی', 'Help is on the way': 'مدد آ رہی ہے',
+  'Waiting for a hospital to accept…': 'کسی ہسپتال کے قبول کرنے کا انتظار ہے…', 'Sent to {n} nearby hospitals': '{n} قریبی ہسپتالوں کو بھیج دیا گیا',
+  'Cancel this emergency request?': 'کیا یہ ایمرجنسی درخواست منسوخ کریں؟', 'Yes, cancel it': 'ہاں، منسوخ کریں', 'No, keep it': 'نہیں، رہنے دیں',
+  'Pressed by mistake? Cancel request': 'غلطی سے دب گیا؟ درخواست منسوخ کریں', 'Send SOS emergency request': 'SOS ایمرجنسی درخواست بھیجیں',
+  'Sending…': 'بھیجا جا رہا ہے…', 'tap once to send': 'بھیجنے کے لیے ایک بار دبائیں', 'Finding your location…': 'آپ کا مقام تلاش کیا جا رہا ہے…',
+  'We could not find your location. A default location will be used.': 'آپ کا مقام نہیں مل سکا۔ ایک طے شدہ مقام استعمال ہوگا۔',
+  'Location locked. Alerts go to hospitals within 20 km': 'مقام مل گیا۔ الرٹ 20 کلومیٹر کے اندر ہسپتالوں کو جائے گا',
+  'Sent by mistake? You can cancel right after.': 'غلطی سے بھیج دیا؟ آپ فوراً منسوخ کر سکتے ہیں۔',
+  'What happened? (optional)': 'کیا ہوا؟ (اختیاری)', 'Add a note for the hospital': 'ہسپتال کے لیے نوٹ لکھیں',
+  'Your medical information': 'آپ کی طبی معلومات',
+  'Hospitals see this when you send an SOS. Your guardian can update it.': 'SOS بھیجنے پر ہسپتال یہ دیکھتا ہے۔ آپ کا سرپرست اسے بدل سکتا ہے۔',
+  'Nearby hospitals': 'قریبی ہسپتال', 'No registered hospitals within 20 km.': '20 کلومیٹر کے اندر کوئی رجسٹرڈ ہسپتال نہیں۔',
+  Available: 'دستیاب', Busy: 'مصروف',
+  // medical summary
+  'No medical information on file.': 'کوئی طبی معلومات موجود نہیں۔', 'Blood group': 'بلڈ گروپ', Allergies: 'الرجی', Conditions: 'بیماریاں',
+  'not set': 'معلوم نہیں', 'none listed': 'کوئی درج نہیں', 'Past reports ({n})': 'پرانی رپورٹیں ({n})',
+  // crew
+  'No active case. You will see it here as soon as the dispatcher sends you.': 'کوئی فعال کیس نہیں۔ ڈسپیچر کے بھیجتے ہی کیس یہاں نظر آئے گا۔',
+  'Crew unit {u} · Case #{id}': 'عملہ یونٹ {u} · کیس نمبر {id}', scene: 'موقع',
+  'Start driving to patient': 'مریض کی طرف روانہ ہوں', 'Mark arrived at scene': 'موقع پر پہنچ گئے', 'Patient: {name}': 'مریض: {name}',
+  'Patient condition': 'مریض کی حالت', Conscious: 'ہوش میں', Unconscious: 'بے ہوش', Bleeding: 'خون بہہ رہا ہے',
+  'Heart rate (bpm)': 'دل کی دھڑکن (فی منٹ)', 'BP (mmHg)': 'بلڈ پریشر (mmHg)', 'SpO₂ (%)': 'آکسیجن SpO₂ (%)',
+  'Send update to hospital': 'ہسپتال کو اپ ڈیٹ بھیجیں', 'Mark patient picked up': 'مریض کو اٹھا لیا', 'Patient handed over to hospital': 'مریض ہسپتال کے حوالے کر دیا',
+  // map
+  'Route to patient': 'مریض تک راستہ', 'Route to hospital': 'ہسپتال تک راستہ', Demo: 'ڈیمو', 'Live GPS': 'لائیو GPS',
+  Hospital: 'ہسپتال', Ambulance: 'ایمبولینس', '{km} km left · about {min} min': '{km} کلومیٹر باقی · تقریباً {min} منٹ',
+  'Loading route…': 'راستہ لوڈ ہو رہا ہے…', ' · the demo ambulance drives once you start the trip': ' · سفر شروع کرنے پر ڈیمو ایمبولینس چلے گی',
+  'Could not load the route. Check your internet connection.': 'راستہ لوڈ نہیں ہو سکا۔ انٹرنیٹ چیک کریں۔',
+  'This device has no GPS. Use demo mode.': 'اس آلے میں GPS نہیں۔ ڈیمو موڈ استعمال کریں۔',
+  'Location access was denied. Allow it in the browser or use demo mode.': 'مقام کی اجازت نہیں ملی۔ براؤزر میں اجازت دیں یا ڈیمو موڈ استعمال کریں۔',
+  // dispatcher
+  'Emergencies ({n})': 'ایمرجنسیاں ({n})', 'No alerts yet. New SOS requests appear here.': 'ابھی کوئی الرٹ نہیں۔ نئی SOS درخواستیں یہاں نظر آئیں گی۔',
+  'Case #{id}: {type}': 'کیس نمبر {id}: {type}', 'Note: {n}': 'نوٹ: {n}', 'Assign a doctor': 'ڈاکٹر مقرر کریں',
+  " (agent's pick is selected)": ' (ایجنٹ کا انتخاب منتخب ہے)', 'Free now': 'ابھی فارغ', busy: 'مصروف', 'Reserve a bed': 'بستر محفوظ کریں',
+  Free: 'خالی', Held: 'روکا ہوا', Occupied: 'زیرِ استعمال',
+  "Accept patient with the agent's plan": 'ایجنٹ کے منصوبے کے ساتھ مریض قبول کریں', 'Accept patient with my choice': 'اپنے انتخاب کے ساتھ مریض قبول کریں',
+  'Sent to {n} nearby hospitals. The first to accept takes the patient.': '{n} قریبی ہسپتالوں کو بھیجا گیا۔ جو ہسپتال پہلے قبول کرے، مریض اس کی ذمہ داری ہے۔',
+  'You are {d} km away.': 'آپ {d} کلومیٹر دور ہیں۔', 'Accepted by another hospital': 'کسی اور ہسپتال نے قبول کر لیا',
+  '{h} accepted this patient first.': '{h} نے یہ مریض پہلے قبول کر لیا۔',
+  '{doc} and {bed} reserved. Unit {u} notified.': '{doc} اور {bed} محفوظ۔ یونٹ {u} کو اطلاع دے دی گئی۔',
+  'Select an emergency to review it.': 'دیکھنے کے لیے کوئی ایمرجنسی منتخب کریں۔',
+  'Emergency medicine': 'ایمرجنسی میڈیسن', Cardiology: 'امراضِ قلب', 'Trauma surgery': 'ٹراما سرجری',
+  // agent and AI briefing
+  'Dispatch agent · proposes, you decide': 'ڈسپیچ ایجنٹ · تجویز دیتا ہے، فیصلہ آپ کا', 'Working on a plan…': 'منصوبہ تیار ہو رہا ہے…',
+  'The agent could not build a full plan. Please choose a doctor and bed yourself.': 'ایجنٹ مکمل منصوبہ نہیں بنا سکا۔ براہِ کرم ڈاکٹر اور بستر خود منتخب کریں۔',
+  'Nothing is reserved until you approve below.': 'جب تک آپ نیچے منظوری نہ دیں، کچھ محفوظ نہیں ہوتا۔',
+  'Agent log ({n} steps)': 'ایجنٹ لاگ ({n} مراحل)', 'Re-run agent with current beds and doctors': 'موجودہ بستروں اور ڈاکٹروں کے ساتھ ایجنٹ دوبارہ چلائیں',
+  'AI briefing': 'AI بریفنگ', 'local AI (Ollama)': 'مقامی AI (Ollama)', 'rules-based, no AI set up': 'قواعد پر مبنی، AI سیٹ نہیں',
+  'for clinician review, not a diagnosis': 'ڈاکٹر کے جائزے کے لیے، تشخیص نہیں', 'Preparing AI briefing…': 'AI بریفنگ تیار ہو رہی ہے…',
+  'Possible causes': 'ممکنہ وجوہات', History: 'تاریخچہ', 'Suggested preparation': 'تجویز کردہ تیاری',
+  // guardian
+  'Turn on alerts so you know the moment they press SOS': 'الرٹ آن کریں تاکہ SOS دبتے ہی آپ کو پتا چل جائے',
+  '{name} pressed SOS': '{name} نے SOS دبایا', '{name} reached the hospital': '{name} ہسپتال پہنچ گئے', '{name} cancelled their SOS': '{name} نے SOS منسوخ کر دیا',
+  'Nearby hospitals are reviewing the SOS': 'قریبی ہسپتال SOS دیکھ رہے ہیں', '{h} ({d} km away)': '{h} ({d} کلومیٹر دور)', Doctor: 'ڈاکٹر',
+  '{doc}, bed {bed}': '{doc}، بستر {bed}', Condition: 'حالت', ', heart rate {n}': '، دل کی دھڑکن {n}',
+  'Where they are': 'وہ کہاں ہیں', 'Go to hospital': 'ہسپتال جائیں', 'SOS from {name}': '{name} کی طرف سے SOS',
+  '{type}. Nearby hospitals have been alerted.': '{type}۔ قریبی ہسپتالوں کو اطلاع دے دی گئی ہے۔',
+  '+ Add a person': '+ نیا فرد شامل کریں', 'Set up an account for a family member': 'گھر کے فرد کا اکاؤنٹ بنائیں',
+  'They sign in with this email and password and get the one-tap SOS screen.': 'وہ اسی ای میل اور پاس ورڈ سے سائن اِن کریں گے اور انہیں ایک بٹن والی SOS اسکرین ملے گی۔',
+  'Their full name': 'ان کا پورا نام', 'Their email': 'ان کی ای میل', 'Password for them (8 characters or more)': 'ان کا پاس ورڈ (کم از کم 8 حروف)',
+  'Their app language': 'ان کی ایپ کی زبان', 'Emergency in progress: {s}': 'ایمرجنسی جاری ہے: {s}', 'No active emergency.': 'کوئی فعال ایمرجنسی نہیں۔',
+  'Medical information': 'طبی معلومات', 'Not known': 'معلوم نہیں', 'For example: penicillin': 'مثلاً: پینسلین', 'Medical conditions': 'بیماریاں',
+  'For example: diabetes, high blood pressure': 'مثلاً: شوگر، ہائی بلڈ پریشر', 'Save medical information': 'طبی معلومات محفوظ کریں', Saved: 'محفوظ ہو گیا',
+  'Past medical reports ({n})': 'پرانی طبی رپورٹیں ({n})',
+  'No reports yet. Add one below, or add sample reports to try the app.': 'ابھی کوئی رپورٹ نہیں۔ نیچے نئی رپورٹ شامل کریں، یا آزمانے کے لیے نمونہ رپورٹیں شامل کریں۔',
+  Delete: 'حذف کریں', 'Report title': 'رپورٹ کا عنوان', 'For example: ECG, blood test': 'مثلاً: ای سی جی، خون کا ٹیسٹ', 'Report date': 'رپورٹ کی تاریخ',
+  'What it says': 'رپورٹ میں کیا لکھا ہے', 'Add report': 'رپورٹ شامل کریں', 'Add 3 sample reports': '3 نمونہ رپورٹیں شامل کریں',
+  // messages from the server
+  'Please sign in again': 'براہِ کرم دوبارہ سائن اِن کریں', 'Your role cannot do this': 'آپ کا کردار یہ کام نہیں کر سکتا',
+  'Enter your name (at least 2 characters)': 'اپنا نام لکھیں (کم از کم 2 حروف)', 'Enter a valid email address': 'درست ای میل لکھیں',
+  'Password must be at least 8 characters': 'پاس ورڈ کم از کم 8 حروف کا ہونا چاہیے', 'Choose how you are using LifeLine': 'منتخب کریں کہ آپ لائف لائن کیسے استعمال کر رہے ہیں',
+  'Invalid staff code': 'اسٹاف کوڈ غلط ہے', 'Email or password is incorrect': 'ای میل یا پاس ورڈ غلط ہے',
+  'An account with this email already exists': 'اس ای میل سے اکاؤنٹ پہلے سے موجود ہے', 'Choose your hospital': 'اپنا ہسپتال منتخب کریں',
+  'You already have an active emergency': 'آپ کی ایک ایمرجنسی پہلے سے جاری ہے', 'No registered hospital within 20 km': '20 کلومیٹر کے اندر کوئی رجسٹرڈ ہسپتال نہیں',
+  'The ambulance is already on its way. Please call the hospital.': 'ایمبولینس روانہ ہو چکی ہے۔ براہِ کرم ہسپتال کو فون کریں۔',
+  'Request not found': 'درخواست نہیں ملی', 'This request is already cancelled': 'یہ درخواست پہلے ہی منسوخ ہو چکی ہے',
+  'Case not found': 'کیس نہیں ملا', 'This case already has a crew': 'اس کیس کے لیے عملہ پہلے سے مقرر ہے',
+  'Choose a doctor who is free': 'کوئی فارغ ڈاکٹر منتخب کریں', 'Choose a bed that is free': 'کوئی خالی بستر منتخب کریں',
+  'This case is not ready for that step': 'یہ کیس ابھی اس مرحلے کے لیے تیار نہیں', 'This case is not active': 'یہ کیس فعال نہیں',
+  'Enter the patient name (at least 2 characters)': 'مریض کا نام لکھیں (کم از کم 2 حروف)', 'Enter a valid email address for the patient': 'مریض کی درست ای میل لکھیں',
+  'Enter a report title': 'رپورٹ کا عنوان لکھیں', 'Enter the report date': 'رپورٹ کی تاریخ لکھیں', 'You do not look after this person': 'آپ اس فرد کے سرپرست نہیں ہیں',
+  'Another hospital has already accepted this patient': 'کوئی اور ہسپتال یہ مریض پہلے ہی قبول کر چکا ہے', 'Request failed': 'درخواست ناکام ہو گئی', 'Failed to fetch': 'سرور سے رابطہ نہیں ہو سکا', 'Server error': 'سرور میں خرابی',
+};

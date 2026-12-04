@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { useT } from '../i18n.jsx';
 
 // Map: OpenStreetMap tiles (via Leaflet) + driving routes from the free OSRM demo server.
 const OSRM = 'https://router.project-osrm.org/route/v1/driving';
@@ -11,6 +12,7 @@ const distKm = (a, b) => {
 };
 
 export default function CrewMap({ patient, hospital, status }) {
+  const t = useT();
   const el = useRef(null), map = useRef(null), layers = useRef({}), origin = useRef(null);
   const [mode, setMode] = useState('demo'); // 'demo' = simulated ambulance, 'live' = this device's GPS
   const [pos, setPos] = useState(null);
@@ -54,8 +56,8 @@ export default function CrewMap({ patient, hospital, status }) {
   useEffect(() => {
     if (mode !== 'demo' || !driving || !route) return;
     const step = Math.max(1, Math.ceil(route.coords.length / 60));
-    const t = setInterval(() => setIdx((i) => Math.min(i + step, route.coords.length - 1)), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setIdx((i) => Math.min(i + step, route.coords.length - 1)), 1000);
+    return () => clearInterval(timer);
   }, [mode, driving, route]);
 
   // live mode: follow this device's GPS and re-route when it has moved more than 200 m
@@ -84,10 +86,10 @@ export default function CrewMap({ patient, hospital, status }) {
     ['route', 'amb', 'tgt'].forEach((k) => l[k]?.remove());
     if (route) l.route = L.polyline(route.coords, { color: '#0f766e', weight: 5 }).addTo(m);
     l.tgt = L.circleMarker([target.lat, target.lng], { radius: 9, color: '#fff', weight: 2, fillColor: toPatient ? '#dc2626' : '#0f766e', fillOpacity: 1 })
-      .bindTooltip(toPatient ? 'Patient' : 'Hospital').addTo(m);
+      .bindTooltip(t(toPatient ? 'Patient' : 'Hospital')).addTo(m);
     if (shown) l.amb = L.circleMarker([shown.lat, shown.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#0f172a', fillOpacity: 1 })
-      .bindTooltip('Ambulance').addTo(m);
-  }, [route, shown?.lat, shown?.lng, tkey, toPatient]);
+      .bindTooltip(t('Ambulance')).addTo(m);
+  }, [route, shown?.lat, shown?.lng, tkey, toPatient, t]);
   useEffect(() => {
     if (route && map.current) map.current.fitBounds(L.polyline(route.coords).getBounds(), { padding: [30, 30] });
   }, [route]);
@@ -95,20 +97,20 @@ export default function CrewMap({ patient, hospital, status }) {
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <h3 className="font-semibold">{toPatient ? 'Route to patient' : 'Route to hospital'}</h3>
+        <h3 className="font-semibold">{t(toPatient ? 'Route to patient' : 'Route to hospital')}</h3>
         <div className="flex gap-1 text-xs">
           {[['demo', 'Demo'], ['live', 'Live GPS']].map(([id, label]) => (
             <button key={id} onClick={() => setMode(id)} aria-pressed={mode === id}
-              className={`rounded-md px-2 py-1 font-medium ${mode === id ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}>{label}</button>
+              className={`rounded-md px-2 py-1 font-medium ${mode === id ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}>{t(label)}</button>
           ))}
         </div>
       </div>
-      <div ref={el} className="relative z-0 h-64 w-full rounded-lg" />
+      <div ref={el} dir="ltr" className="relative z-0 h-64 w-full rounded-lg" />
       <p className="mt-2 text-sm text-slate-700">
-        {route ? `${(route.km * frac).toFixed(1)} km left · about ${Math.max(1, Math.ceil(route.min * frac))} min` : 'Loading route…'}
-        {mode === 'demo' && !driving && route && ' · the demo ambulance drives once you start the trip'}
+        {route ? t('{km} km left · about {min} min', { km: (route.km * frac).toFixed(1), min: Math.max(1, Math.ceil(route.min * frac)) }) : t('Loading route…')}
+        {mode === 'demo' && !driving && route && t(' · the demo ambulance drives once you start the trip')}
       </p>
-      {err && <p role="alert" className="mt-1 text-sm text-red-700">{err}</p>}
+      {err && <p role="alert" className="mt-1 text-sm text-red-700">{t(err)}</p>}
     </div>
   );
 }

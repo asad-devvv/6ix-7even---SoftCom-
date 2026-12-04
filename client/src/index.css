@@ -1,3 +1,6 @@
 @tailwind base; @tailwind components; @tailwind utilities;
 body { @apply bg-slate-100 text-slate-900 antialiased; font-family: ui-sans-serif, system-ui, sans-serif; }
 button:focus-visible { outline: 3px solid #0f766e; outline-offset: 2px; }
+/* Urdu: Nastaliq script is tall, so every line gets more room (beats Tailwind's text-* line heights) */
+html[lang="ur"] body { font-family: 'Noto Nastaliq Urdu', ui-sans-serif, system-ui, sans-serif; }
+html[lang="ur"] body * { line-height: 2.1; }
